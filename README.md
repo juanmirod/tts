@@ -164,7 +164,7 @@ Run a HuggingFace model locally (free, runs on your machine; needs `torch`, `tra
 python -m tts.tts --local-model --model-name facebook/mms-tts-eng sample.txt
 ```
 
-> **Not every listed model works.** Local synthesis goes through `transformers.pipeline("text-to-speech")`, so only architectures your installed `transformers` supports can be loaded (e.g. `facebook/mms-tts-*`, `suno/bark-small`). The listing is sorted by likes, and many of the top entries ship their own libraries and fail with `Unrecognized model ...`. Two of them have a dedicated option here: Qwen3-TTS (`--qwen`, below) and Kokoro (via OpenRouter: `-or --model kokoro`).
+> **Not every listed model works.** Local synthesis goes through `transformers.pipeline("text-to-speech")`, so only architectures your installed `transformers` supports can be loaded (e.g. `facebook/mms-tts-*`, `suno/bark-small`). The listing is sorted by likes, and many of the top entries ship their own libraries and fail with `Unrecognized model ...`. Two of them have a dedicated option here: Qwen3-TTS (`--qwen`, below) and Kokoro (`--kokoro`, below; also available via OpenRouter: `-or --model kokoro`).
 
 If you get `401 ... OAuth token has expired`, your cached token in `~/.cache/huggingface/token` is stale: run `huggingface-cli login` again or delete that file (listing public models doesn't need a token).
 
@@ -187,6 +187,29 @@ python -m tts.tts --qwen -l es -v Aiden sample.txt
 - `--qwen-model` picks the model. The default is `Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice` (about 2 GB of GPU memory); `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` sounds better but needs a bigger GPU. The first run downloads the model.
 - Text is chunked at 120 characters, because the model's memory use grows with the length of each chunk (about 5 MB of GPU memory per character; a 4 GB GPU ran out of memory at ~190). With more GPU memory, raise it with `--max-chars 400` for fewer, more natural-sounding chunks. `--max-chars` works with any provider.
 - Speed on a 4 GB laptop GPU: roughly real time (140 s of audio in about 3 minutes).
+
+### Kokoro (local, multilingual)
+
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) is a small model (82M parameters) that runs locally on CPU or GPU, with no API key. The Hugging Face repo only holds the weights, so it can't be loaded through `pipeline("text-to-speech")`: it needs the `kokoro` package, which handles text-to-phonemes, chunking and voice loading and downloads the weights and voices from the Hub on first use.
+
+```shell
+pip install kokoro
+```
+
+`kokoro` bundles its own `espeak-ng` library, so there is no system package to install.
+
+```shell
+python -m tts.tts --kokoro sample.txt
+# Spanish voice (the language is taken from the voice prefix):
+python -m tts.tts --kokoro -v ef_dora sample.txt
+# or let -l pick the default voice for the language:
+python -m tts.tts --kokoro -l es sample.txt
+```
+
+- `-v` picks the voice. The first letter is the language and the second the gender (`f`/`m`): `af_heart` (default), `am_michael`, ... for American English, `bf_emma`, `bm_george`, ... for British English, `ef_dora` and `em_alex` for Spanish, `ff_siwis` (French), `if_sara`/`im_nicola` (Italian), `pf_dora`/`pm_alex` (Portuguese), `hf_alpha` (Hindi), `jf_alpha` (Japanese), `zf_xiaobei` (Mandarin). The full list is in the [model's VOICES.md](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md). A voice that isn't a Kokoro one (such as the CLI default `nova`) is replaced by the default voice for `-l`.
+- `-l` picks the language when `-v` isn't given: `en`, `es`, `fr`, `hi`, `it`, `ja`, `pt`, `zh`. Japanese and Mandarin need extra dependencies: `pip install "misaki[ja]"` or `"misaki[zh]"`.
+- Text is chunked at 1500 characters (override with `--max-chars`); the package splits long chunks further by itself.
+- Compared with `-or --model kokoro` it's the same model, but it doesn't need an API key or network access after the first download, and it can't hang on a provider timeout.
 
 ### Using it as a library
 

@@ -8,7 +8,7 @@ from .text_parser import parse_markdown, chunk_text
 from .models import HuggingFaceModelManager
 from .openrouter import (openrouter_tts, model_voices, resolve_voice,
                          supports_style, supports_vocal_tags)
-from . import qwen
+from . import kokoro, qwen
 from huggingface_hub.utils import HfHubHTTPError
 import importlib.util
 import subprocess
@@ -22,18 +22,23 @@ load_dotenv()
 # Max chars per chunk sent to the TTS provider. OpenRouter fails with
 # chunks larger than ~1500 chars, so it uses a smaller limit. Local Qwen3-TTS
 # needs ~5 MB of GPU memory per char on top of the 2 GB model, so 120 is safe
-# on a 4 GB GPU; raise it with --max-chars on a bigger one.
+# on a 4 GB GPU; raise it with --max-chars on a bigger one. Local Kokoro
+# splits long text itself, so its limit only bounds each call.
 OPENAI_MAX_CHUNK = 4000
 OPENROUTER_MAX_CHUNK = 1500
 QWEN_MAX_CHUNK = 120
+KOKORO_MAX_CHUNK = 1500
 
 
-def get_chunks(text, use_openrouter=False, use_qwen=False, max_length=None):
+def get_chunks(text, use_openrouter=False, use_qwen=False, max_length=None,
+               use_kokoro=False):
     """Split `text` into chunks sized for the active provider (or at most
     `max_length` chars when given)."""
     if not max_length:
         if use_qwen:
             max_length = QWEN_MAX_CHUNK
+        elif use_kokoro:
+            max_length = KOKORO_MAX_CHUNK
         elif use_openrouter:
             max_length = OPENROUTER_MAX_CHUNK
         else:
@@ -183,14 +188,16 @@ def main():
                         help='Delivery style for the whole text, e.g. "calm narrator" or "whispering". Only for OpenRouter models that support it (gemini-3.8-flash, gemini-3.8-lite).')
     parser.add_argument('--qwen', action='store_true',
                         help='Use Qwen3-TTS locally (needs `pip install qwen-tts`). -v picks the speaker (Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee), -l the language.')
+    parser.add_argument('--kokoro', action='store_true',
+                        help='Use Kokoro-82M locally (needs `pip install kokoro` and espeak-ng). -v picks the voice (af_heart, bf_emma, ef_dora, em_alex, ...); -l picks a default voice by language.')
     parser.add_argument('--max-chars', type=int, metavar='N',
-                        help='Max characters per chunk, overriding the provider default (4000 OpenAI/Google, 1500 OpenRouter, 120 Qwen).')
+                        help='Max characters per chunk, overriding the provider default (4000 OpenAI/Google, 1500 OpenRouter/Kokoro, 120 Qwen).')
     parser.add_argument('--qwen-model', type=str,
                         default=qwen.DEFAULT_MODEL,
                         help='Qwen3-TTS CustomVoice model. Defaults to "%(default)s".')
     parser.add_argument('-l', '--language', type=str,
                         default='en',
-                        help='The language to use with google tts and Qwen3-TTS (en, es, fr, de, it, pt, ru, zh, ja, ko). Defaults to "en".')
+                        help='The language to use with google tts, Qwen3-TTS (en, es, fr, de, it, pt, ru, zh, ja, ko) and Kokoro (en, es, fr, hi, it, ja, pt, zh). Defaults to "en".')
     parser.add_argument('--local-model', action='store_true',
                       help='Use a local HuggingFace model for TTS.')
     parser.add_argument('--model-name', type=str,
@@ -223,7 +230,8 @@ def main():
     # Expressive models act on inline tags like <sigh>; keep them for those.
     keep_tags = args.openrouter and supports_vocal_tags(args.model)
     text = parse_markdown(text, keep_vocal_tags=keep_tags)
-    chunks = get_chunks(text, args.openrouter, args.qwen, args.max_chars)
+    chunks = get_chunks(text, args.openrouter, args.qwen, args.max_chars,
+                        args.kokoro)
     if args.dry_run:
         print(chunks)
     else:
@@ -238,6 +246,11 @@ def main():
                 chunk_file_path = qwen.qwen_tts(
                     chunk, model_name=args.qwen_model, voice=args.voice,
                     language=args.language, index=index)
+            elif args.kokoro:
+                args.voice, _ = kokoro.resolve_voice(args.voice, args.language)
+                chunk_file_path = kokoro.kokoro_tts(
+                    chunk, voice=args.voice, language=args.language,
+                    index=index)
             elif args.google_tts:
                 if args.voice == 'nova':
                     args.voice = 'co.uk'
