@@ -2,6 +2,7 @@
 synthesis."""
 
 import importlib.util
+import io
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -89,6 +90,16 @@ def test_kokoro_tts_joins_the_pipeline_segments(tmp_path):
     pipeline.assert_called_once_with("Hi. There.", voice="ef_dora")
     assert path == str(out)
     assert abs(len(AudioSegment.from_file(path)) - 2000) < 100
+
+
+def test_kokoro_tts_bytes_returns_an_mp3_without_touching_disk(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    one_second = np.full(kokoro.SAMPLE_RATE, 0.1, dtype=np.float32)
+    pipeline = MagicMock(return_value=[("a", "a", one_second)])
+    with patch("tts.kokoro.load_pipeline", return_value=pipeline):
+        data = kokoro.kokoro_tts_bytes("Hi.", voice="af_heart")
+    assert abs(len(AudioSegment.from_file(io.BytesIO(data), format="mp3")) - 1000) < 100
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_kokoro_tts_fails_when_no_audio_is_produced(tmp_path):

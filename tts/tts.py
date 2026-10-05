@@ -189,7 +189,7 @@ def main():
     parser.add_argument('--qwen', action='store_true',
                         help='Use Qwen3-TTS locally (needs `pip install qwen-tts`). -v picks the speaker (Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee), -l the language.')
     parser.add_argument('--kokoro', action='store_true',
-                        help='Use Kokoro-82M locally (needs `pip install kokoro` and espeak-ng). -v picks the voice (af_heart, bf_emma, ef_dora, em_alex, ...); -l picks a default voice by language.')
+                        help='Use Kokoro-82M locally (needs `pip install kokoro`). -v picks the voice (af_heart, bf_emma, ef_dora, em_alex, ...); -l picks a default voice by language.')
     parser.add_argument('--max-chars', type=int, metavar='N',
                         help='Max characters per chunk, overriding the provider default (4000 OpenAI/Google, 1500 OpenRouter/Kokoro, 120 Qwen).')
     parser.add_argument('--qwen-model', type=str,
