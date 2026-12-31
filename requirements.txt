@@ -4,3 +4,4 @@ openai==1.59.7
 python-dotenv==1.0.0
 huggingface-hub>=0.21.0
 requests>=2.31.0
+audioop-lts; python_version >= "3.13"

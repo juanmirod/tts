@@ -1,15 +1,11 @@
-from gtts import gTTS
 from datetime import datetime
 import argparse
 from pydub import AudioSegment
-from openai import OpenAI
 from dotenv import load_dotenv
 from .text_parser import parse_markdown, chunk_text
-from .models import HuggingFaceModelManager
 from .openrouter import (openrouter_tts, model_voices, resolve_voice,
                          supports_style, supports_vocal_tags)
-from . import kokoro, qwen
-from huggingface_hub.utils import HfHubHTTPError
+from . import kitten, kokoro, qwen
 import importlib.util
 import subprocess
 import sys
@@ -17,21 +13,28 @@ import os
 import numpy as np
 import requests
 
+try:
+    from huggingface_hub.utils import HfHubHTTPError
+    from .models import HuggingFaceModelManager
+except ImportError:  # only --list-hf-models and --search-hf-models need it
+    HuggingFaceModelManager, HfHubHTTPError = None, OSError
+
 load_dotenv()
 
 # Max chars per chunk sent to the TTS provider. OpenRouter fails with
 # chunks larger than ~1500 chars, so it uses a smaller limit. Local Qwen3-TTS
 # needs ~5 MB of GPU memory per char on top of the 2 GB model, so 120 is safe
 # on a 4 GB GPU; raise it with --max-chars on a bigger one. Local Kokoro
-# splits long text itself, so its limit only bounds each call.
+# and Kitten split long text themselves, so their limit only bounds each call.
 OPENAI_MAX_CHUNK = 4000
 OPENROUTER_MAX_CHUNK = 1500
 QWEN_MAX_CHUNK = 120
 KOKORO_MAX_CHUNK = 1500
+KITTEN_MAX_CHUNK = 1500
 
 
 def get_chunks(text, use_openrouter=False, use_qwen=False, max_length=None,
-               use_kokoro=False):
+               use_kokoro=False, use_kitten=False):
     """Split `text` into chunks sized for the active provider (or at most
     `max_length` chars when given)."""
     if not max_length:
@@ -39,6 +42,8 @@ def get_chunks(text, use_openrouter=False, use_qwen=False, max_length=None,
             max_length = QWEN_MAX_CHUNK
         elif use_kokoro:
             max_length = KOKORO_MAX_CHUNK
+        elif use_kitten:
+            max_length = KITTEN_MAX_CHUNK
         elif use_openrouter:
             max_length = OPENROUTER_MAX_CHUNK
         else:
@@ -47,6 +52,7 @@ def get_chunks(text, use_openrouter=False, use_qwen=False, max_length=None,
 
 
 def openai_tts(txt, speech_file_path=None, voice='nova', index=0):
+    from openai import OpenAI
     if speech_file_path is None:
         speech_file_path = f"tmp/chunks/tts_{voice}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{index}.mp3"
     client = OpenAI()
@@ -57,6 +63,7 @@ def openai_tts(txt, speech_file_path=None, voice='nova', index=0):
 
 
 def google_tts(txt, lang='en', voice='co.uk', index=0):
+    from gtts import gTTS
     tts = gTTS(text=txt, lang=lang, tld=voice, slow=False)
     filename = f"tmp/chunks/tts_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{index}.mp3"
     tts.save(filename)
@@ -121,6 +128,9 @@ def list_hf_models(query=None, limit=20):
         query: Optional search query to filter models
         limit: Maximum number of models to display
     """
+    if HuggingFaceModelManager is None:
+        print("This needs the huggingface-hub package: pip install huggingface-hub")
+        sys.exit(1)
     manager = HuggingFaceModelManager()
     try:
         if query:
@@ -190,14 +200,16 @@ def main():
                         help='Use Qwen3-TTS locally (needs `pip install qwen-tts`). -v picks the speaker (Ryan, Aiden, Vivian, Serena, Uncle_Fu, Dylan, Eric, Ono_Anna, Sohee), -l the language.')
     parser.add_argument('--kokoro', action='store_true',
                         help='Use Kokoro-82M locally (needs `pip install kokoro`). -v picks the voice (af_heart, bf_emma, ef_dora, em_alex, ...); -l picks a default voice by language.')
+    parser.add_argument('--kitten', action='store_true',
+                        help='Use Kitten TTS 2 Mini locally, CPU only (needs onnxruntime and espeak-ng). -v picks the voice (Lucia, Carmen, Javier, Diego, Eleanor, ...); -l picks the language, with its default voice.')
     parser.add_argument('--max-chars', type=int, metavar='N',
-                        help='Max characters per chunk, overriding the provider default (4000 OpenAI/Google, 1500 OpenRouter/Kokoro, 120 Qwen).')
+                        help='Max characters per chunk, overriding the provider default (4000 OpenAI/Google, 1500 OpenRouter/Kokoro/Kitten, 120 Qwen).')
     parser.add_argument('--qwen-model', type=str,
                         default=qwen.DEFAULT_MODEL,
                         help='Qwen3-TTS CustomVoice model. Defaults to "%(default)s".')
     parser.add_argument('-l', '--language', type=str,
                         default='en',
-                        help='The language to use with google tts, Qwen3-TTS (en, es, fr, de, it, pt, ru, zh, ja, ko) and Kokoro (en, es, fr, hi, it, ja, pt, zh). Defaults to "en".')
+                        help='The language to use with google tts, Qwen3-TTS (en, es, fr, de, it, pt, ru, zh, ja, ko), Kokoro (en, es, fr, hi, it, ja, pt, zh) and Kitten (en, es, fr, de, it, pt, ru, da, fi, ko, nl, sv, sw, tr). Defaults to "en".')
     parser.add_argument('--local-model', action='store_true',
                       help='Use a local HuggingFace model for TTS.')
     parser.add_argument('--model-name', type=str,
@@ -231,7 +243,7 @@ def main():
     keep_tags = args.openrouter and supports_vocal_tags(args.model)
     text = parse_markdown(text, keep_vocal_tags=keep_tags)
     chunks = get_chunks(text, args.openrouter, args.qwen, args.max_chars,
-                        args.kokoro)
+                        args.kokoro, args.kitten)
     if args.dry_run:
         print(chunks)
     else:
@@ -249,6 +261,12 @@ def main():
             elif args.kokoro:
                 args.voice, _ = kokoro.resolve_voice(args.voice, args.language)
                 chunk_file_path = kokoro.kokoro_tts(
+                    chunk, voice=args.voice, language=args.language,
+                    index=index)
+            elif args.kitten:
+                args.voice, args.language = kitten.resolve_voice(
+                    args.voice, args.language)
+                chunk_file_path = kitten.kitten_tts(
                     chunk, voice=args.voice, language=args.language,
                     index=index)
             elif args.google_tts:

@@ -211,6 +211,34 @@ python -m tts.tts --kokoro -l es sample.txt
 - Text is chunked at 1500 characters (override with `--max-chars`); the package splits long chunks further by itself.
 - Compared with `-or --model kokoro` it's the same model, but it doesn't need an API key or network access after the first download, and it can't hang on a provider timeout.
 
+### Kitten (local, multilingual, runs on a phone)
+
+[Kitten TTS 2 Mini](https://huggingface.co/KittenML/kitten-tts-2-mini) (82M parameters, Apache 2.0) runs on the CPU with ONNX Runtime. It is called directly, without the `kittenml` package, so there is no PyTorch to install. The first run downloads the model (83 MB) to `~/.cache/tts`.
+
+```shell
+pip install onnxruntime espeakng_loader
+```
+
+```shell
+python -m tts.tts --kitten -l es sample.txt
+# Another voice (Lucia, Carmen, Javier and Diego are Spanish, so -l isn't needed):
+python -m tts.tts --kitten -v Diego sample.txt
+```
+
+- `-v` picks the voice. A voice of the `-l` language is used as it is, and one that only another language has brings its language. Anything else (such as the CLI default `nova`) becomes the first voice of `-l`. The full list is in the [model card](https://huggingface.co/KittenML/kitten-tts-2-mini).
+- `-l` picks the language: `en`, `es`, `fr`, `de`, `it`, `pt`, `ru`, `da`, `fi`, `ko`, `nl`, `sv`, `sw`, `tr`. The model also speaks Japanese and Hindi, which aren't supported here.
+- English pronunciation comes from espeak-ng instead of the dictionary the model was trained with, so it may be a little worse than in the official package. The other languages use espeak-ng there too.
+
+#### On Termux (Android)
+
+```shell
+pkg install python python-numpy python-onnxruntime espeak ffmpeg clang
+pip install requests python-dotenv pydub==0.25.1 audioop-lts
+python -m tts.tts --kitten -l es sample.txt
+```
+
+Don't use `requirements.txt` there: the other providers' packages are hard to build on Android and `--kitten` doesn't need them. In a virtual environment, create it with `python -m venv --system-site-packages venv` so it sees the `pkg` ones.
+
 ### Using it as a library
 
 `tts.openrouter` can be imported without the CLI. `openrouter_tts_bytes` returns MP3 bytes without touching disk; the text must fit in one chunk (<= 1500 chars), use `chunk_text` from `tts.text_parser` to split longer texts.

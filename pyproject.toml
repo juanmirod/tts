@@ -12,6 +12,8 @@ requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31.0",
     "pydub==0.25.1",
+    # pydub needs audioop, which left the standard library in Python 3.13.
+    "audioop-lts; python_version >= '3.13'",
 ]
 
 [tool.setuptools]
